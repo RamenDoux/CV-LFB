@@ -4,7 +4,7 @@
   const T = window.THREE, root = document.documentElement, $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
   const canvas = $("#scene"), calm = matchMedia("(prefers-reduced-motion: reduce)"), clamp = (x, a, b) => Math.min(b, Math.max(a, x)), FLOOR = -2.62;
   // Un chapitre = un plateau. Un chapitre à volets en a plusieurs, qui se balayent de droite à gauche sans bouger la page.
-  const L = $$("main section").flatMap((sec) => { const box = sec.querySelector(".in"), col = sec.querySelector(".col"), V = [...sec.querySelectorAll(".volet")], one = (el, id, v, G) => ({ sec, box, col, el, id, v, G, jeu: el.querySelector(".jeu"), make: window.MONDES[id], S: null }); if (!V.length) return [one(sec, sec.id, 0, null)]; const G = { n: V.length, pos: 0, from: 0, to: 0, t: 1, V, tabs: [...sec.querySelectorAll(".onglets button")] }; return V.map((el, v) => one(el, el.dataset.t, v, G)); });
+  const L = $$("main section").flatMap((sec) => { const box = sec.querySelector(".in"), col = sec.querySelector(".col"), V = [...sec.querySelectorAll(".volet")], one = (el, id, v, G) => ({ sec, box, col, el, id, v, G, jeu: el.querySelector(".jeu"), make: window.MONDES[id], S: null }); if (!V.length) return [one(sec, sec.id, 0, null)]; const G = { n: V.length, pos: 0, from: 0, to: 0, want: 0, t: 1, V, tabs: [...sec.querySelectorAll(".onglets button")] }; return V.map((el, v) => one(el, el.dataset.t, v, G)); });
 
   /* ---------- Page : langue, repères, jeux ---------- */
   let lang = "fr"; try { if (localStorage.getItem("cv-lang") === "en") lang = "en"; } catch {}
@@ -18,17 +18,16 @@
   window.PEINDRE = eye; $("#eye").addEventListener("click", () => eye());
   $("#but").addEventListener("input", (e) => { window.BUT = e.target.value.slice(0, 70); L.find((o) => o.id === "contact")?.S?.write?.(); });
   $("#msg").addEventListener("click", () => { if (window.BUT) try { navigator.clipboard.writeText(tr("Mon but : ", "My goal: ") + window.BUT).then(() => ($("#copie").textContent = tr("Votre but est copié, collez-le dans le message.", "Your goal is copied, paste it in the message."))).catch(() => {}); } catch {} });
-  let at = 0; const go = (i) => { const o = L[clamp(i, 0, L.length - 1)]; o.G ? turnTo(o, L[at]?.G !== o.G) : scrollTo({ top: o.sec.offsetTop, behavior: calm.matches ? "auto" : "smooth" }); };
-  // Aller à un volet : la page est épinglée, on ne voit que le balayage.
-  const turnTo = (o, far) => { const free = o.sec.offsetHeight - o.box.offsetHeight; scrollTo({ top: o.sec.offsetTop + (o.v ? Math.max(0, o.box.offsetHeight - h) + (free * (o.v + 0.5)) / o.G.n : 0), behavior: far && !calm.matches ? "smooth" : "auto" }); };
-  L.forEach((o) => o.G?.tabs[o.v]?.addEventListener("click", () => turnTo(o)));
-  addEventListener("keydown", (e) => { if (e.target.matches("input") || e.altKey || e.metaKey || e.ctrlKey) return; if (e.key === "ArrowRight") { e.preventDefault(); go(at + 1); } if (e.key === "ArrowLeft") { e.preventDefault(); go(at - 1); } });
+  // Le défilement passe d'un chapitre à l'autre. À l'intérieur d'un chapitre à volets, seuls les boutons (ou les flèches, dans les boutons) changent de volet.
+  let at = 0; const jump = (sec) => scrollTo({ top: sec.offsetTop, behavior: calm.matches ? "auto" : "smooth" }), secs = $$("main section"), go = (d) => jump(secs[clamp(secs.indexOf(L[at].sec) + d, 0, secs.length - 1)]);
+  L.forEach((o) => o.G?.tabs[o.v]?.addEventListener("click", () => { o.G.want = o.v; o.G.tabs[0].parentNode.classList.add("vu"); if (!wide && scrollY > o.sec.offsetTop) jump(o.sec); }));
+  addEventListener("keydown", (e) => { if (e.target.matches("input") || e.altKey || e.metaKey || e.ctrlKey) return; const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); const tab = e.target.closest?.(".onglets"); if (tab) { const all = [...tab.children], n = all[(all.indexOf(e.target) + d + all.length) % all.length]; n.focus(); n.click(); } else go(d); });
   $("#lang").addEventListener("click", () => { lang = tr("en", "fr"); try { localStorage.setItem("cv-lang", lang); } catch {} speak(); L.forEach(drop); measure(); });
   L.forEach((o) => o.jeu?.querySelector("button")?.addEventListener("click", () => { build(o); o.S?.replay?.(); }));
 
-  // Un poste s'ouvre depuis le texte ou depuis la tour. Les deux plus récents restent ouverts.
-  const unfold = (o, n) => o.sec.querySelectorAll("[data-row]").forEach((r) => { const on = +r.dataset.row === n; r.classList.toggle("actif", on); if (!r.classList.contains("une")) { r.classList.toggle("ouvert", on); r.querySelector("button")?.setAttribute("aria-expanded", on); } });
-  L.forEach((o) => o.el.querySelectorAll("[data-row] button").forEach((b) => b.addEventListener("click", () => { const n = +b.closest("[data-row]").dataset.row; unfold(o, n); o.S?.pick?.(n); })));
+  // Un seul poste ouvert à la fois, depuis le texte ou en touchant son disque.
+  const unfold = (o, n) => o.sec.querySelectorAll("[data-row]").forEach((r) => { const on = +r.dataset.row === n; r.classList.toggle("ouvert", on); r.querySelector("button").setAttribute("aria-expanded", on); });
+  L.forEach((o) => o.el.querySelectorAll("[data-row] button").forEach((b) => b.addEventListener("click", () => { const r = b.closest("[data-row]"), n = +r.dataset.row; if (r.classList.contains("ouvert")) return unfold(o, -1); unfold(o, n); o.S?.pick?.(n); })));
 
   /* ---------- 3D ---------- */
   let gl = null; try { gl = new T.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" }); } catch {}
@@ -43,7 +42,7 @@
     const pm = new T.PMREMGenerator(gl); studio = pm.fromScene(s, 0.015).texture; pm.dispose(); const bgs = $("#fonds"); for (const o of L) { o.bg = document.createElement("div"); o.bg.className = "bg"; o.bg.dataset.t = o.id; bgs.append(o.bg); }
   }
   function build(o) {
-    if (o.S || !gl) return; const out = o.jeu?.querySelector("output"), S = (o.S = { scene: new T.Scene(), items: [], of: new WeakMap(), point: new T.Vector3(99, 99, 0), pointer: false, env: 0.6, enter: 1, stay: 1, shake: 0, hot: null, en: lang === "en", tr, w, h, k, wide, dpr: fine, rows: [...o.el.querySelectorAll("[data-row]")].sort((a, b) => a.dataset.row - b.dataset.row),
+    if (o.S || !gl) return; const out = o.jeu?.querySelector("output"), S = (o.S = { el: o.el, go: (id) => jump(document.getElementById(id)), scene: new T.Scene(), items: [], of: new WeakMap(), point: new T.Vector3(99, 99, 0), pointer: false, env: 0.6, enter: 1, stay: 1, shake: 0, hot: null, en: lang === "en", tr, w, h, k, wide, dpr: fine, rows: [...o.el.querySelectorAll("[data-row]")].sort((a, b) => a.dataset.row - b.dataset.row),
       say(t) { if (out) { out.textContent = t; o.jeu.classList.remove("gagne"); } }, win(t) { if (out) { out.textContent = t; o.jeu.classList.add("gagne"); } } }); S.say(""); S.open = (n) => unfold(o, n);
     try { o.make(S); } catch (e) { console.error(o.id, e); } if (S.env) { S.scene.environment = studio; S.scene.environmentIntensity = S.env; } if (S.mir) { S.mir.mir.value = pool.texture; if (!wide) S.mir.gloss.value *= 0.45; }
     o.view = S.cam || {}; o.cam = new T.PerspectiveCamera(o.view.fov || 24, 1, 1, 900); aim(o); gl.compile(S.scene, o.cam);
@@ -105,7 +104,7 @@
     const y = scrollY, end = L[L.length - 1];
     for (const o of L) {
       const top = o.sec.offsetTop - y, bot = top + o.sec.offsetHeight; o.a = Math.round(clamp(top, 0, h)); o.b = Math.round(clamp(bot, 0, h)); o.x0 = 0; o.x1 = w; o.enter = clamp((h - top) / h, 0, 1); o.out = clamp(bot / h, 0, 1); o.stay = o === end ? 1 : clamp((bot - h) / Math.max(1, o.sec.offsetHeight - o.box.offsetHeight), 0, 1);
-      if (o.G) { const G = o.G; if (!o.v) { const to = clamp(Math.floor((1 - o.stay) * G.n), 0, G.n - 1); if (to !== G.to) { G.from = G.pos; G.to = to; G.t = 0; } if (o.b <= o.a || calm.matches) G.t = 1; G.t = Math.min(1, G.t + dt / (0.75 + 0.3 * Math.abs(G.to - G.from))); const u = G.t * G.t * (3 - 2 * G.t); G.pos = G.from + (G.to - G.from) * u; }
+      if (o.G) { const G = o.G; if (!o.v) { const to = G.want; if (to !== G.to) { G.from = G.pos; G.to = to; G.t = 0; } if (o.b <= o.a || calm.matches) G.t = 1; G.t = Math.min(1, G.t + dt / (0.3 + 0.08 * Math.abs(G.to - G.from))); const u = G.t * G.t * (3 - 2 * G.t); G.pos = G.from + (G.to - G.from) * u; }
         o.x0 = Math.round(clamp(o.v - G.pos, 0, 1) * w); o.x1 = Math.round(clamp(o.v + 1 - G.pos, 0, 1) * w); if (o.v) o.enter = Math.min(o.enter, clamp(G.pos - o.v + 1, 0, 1)); }
       o.on = o.b > o.a && o.x1 > o.x0;
     }
@@ -113,7 +112,7 @@
   function draw(dt) {
     spread(dt); time += dt; const mid = L.findIndex((o) => o.a <= h * 0.5 && o.b > h * 0.5 && o.x0 <= w * 0.25 && o.x1 > w * 0.25), head = world(w * 0.5, 34);
     if (mid >= 0 && (mid !== at || !rail.dataset.on)) { at = mid; rail.dataset.on = 1; const own = [...rail.children].filter((a) => +a.dataset.i <= at).pop(); [...rail.children].forEach((a) => (a === own ? a.setAttribute("aria-current", "step") : a.removeAttribute("aria-current"))); } if (head) $("header").dataset.t = head.id; rail.dataset.t = (world(w - 12, h * 0.5) || L[at]).id;
-    for (const o of L) if (o.G && !o.v) { const G = o.G, near = Math.round(G.pos); if (G.near !== near) { G.near = near; o.col.dataset.t = G.V[near].dataset.t; G.tabs.forEach((b, i) => b.setAttribute("aria-selected", i === near)); } o.sec.style.setProperty("--pos", G.pos.toFixed(3)); }
+    for (const o of L) if (o.G && !o.v) { const G = o.G, near = Math.round(G.pos); if (G.near !== near) { G.near = near; o.col.dataset.t = G.V[near].dataset.t; G.tabs.forEach((b, i) => { b.setAttribute("aria-selected", i === near); G.V[i].classList.toggle("actif", i === near); }); o.box.style.top = Math.min(0, h - o.box.offsetHeight) + "px"; } if (!G.seen && o.enter >= 1 && o.b > h * 0.6) { G.seen = 1; G.tabs[0].parentNode.classList.add("appel"); } }
     if (!gl) return; const under = m.in && !grip ? world(m.x, m.y) : null;
     for (const o of L) { o.bg.style.visibility = o.on ? "visible" : "hidden"; if (o.S) o.S.hot = grip?.o === o ? grip.it : null; if (o.on) { o.col.style.opacity = o.enter >= 1 ? clamp((o.out - 0.3) / 0.45, 0, 1) : 1; o.bg.style.clipPath = `inset(${o.a}px ${w - o.x1}px ${h - o.b}px ${o.x0}px)`; build(o); } if (o.G) { const st = o.el.style; st.visibility = o.on ? "visible" : "hidden"; st.clipPath = o.x0 <= 0 && o.x1 >= w ? "none" : `inset(-80px ${o.x1 >= w ? -80 : Math.max(0, o.px + o.pw - o.x1)}px -80px ${o.x0 <= 0 ? -80 : Math.max(0, o.x0 - o.px)}px)`; } }
     if (under?.S) { under.S.hot = hit(under)?.it || null; canvas.style.cursor = under.S.hot ? (under.S.hot.tap ? "pointer" : "grab") : "default"; }
